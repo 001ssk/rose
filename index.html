@@ -1,0 +1,278 @@
+<!DOCTYPE html>
+<html lang="et">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ASCII roosikimp</title>
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #0a080c; }
+  canvas { display: block; }
+</style>
+</head>
+<body>
+<canvas id="c" role="img" aria-label="Pöörlev ASCII roosikimp"></canvas>
+<script>
+"use strict";
+const FPS = 30, LOOP = 240, TAU = Math.PI * 2;
+const RAMP = " .:-=+*#%@", STARS = "..+*";
+const linspace = (a, b, n, open) => Array.from({length: n}, (_, i) => a + (b - a) * i / (open ? n : n - 1));
+const clip = (v, a, b) => v < a ? a : v > b ? b : v;
+
+// Stseeni punktid: x, y, z, normaal, varjutus, materjal
+const P = [];
+const add = (x, y, z, nx, ny, nz, ao, mat) => P.push(x, y, z, nx, ny, nz, ao, mat);
+
+function tube(spine, radius, sides, ao, mat) {
+  const n = spine.length;
+  const norm = v => { const l = Math.hypot(...v) + 1e-8; return v.map(a => a / l); };
+  const cross = (a, b) => [a[1]*b[2]-a[2]*b[1], a[2]*b[0]-a[0]*b[2], a[0]*b[1]-a[1]*b[0]];
+  spine.forEach((p, i) => {
+    const a = spine[Math.max(0, i - 1)], b = spine[Math.min(n - 1, i + 1)];
+    const t = norm([b[0]-a[0], b[1]-a[1], b[2]-a[2]]);
+    const bi = norm(cross(t, Math.abs(t[2]) > 0.9 ? [1,0,0] : [0,0,1]));
+    const no = cross(bi, t);
+    for (const f of linspace(0, TAU, sides, true)) {
+      const r = [0,1,2].map(k => Math.cos(f) * no[k] + Math.sin(f) * bi[k]);
+      add(p[0]+radius*r[0], p[1]+radius*r[1], p[2]+radius*r[2], r[0], r[1], r[2], ao, mat);
+    }
+  });
+}
+
+// Üks roos: 19 spiraalset kroonlehte + keskmine pung
+function buildRose() {
+  const out = [], N = 19;
+  for (let p = 0; p < N; p++) {
+    const s = p / (N - 1), azim = p * 2.39996323, span = 2.25 - 0.42 * s;
+    for (const u of linspace(0, 1, 36)) {
+      const width = Math.max(0, Math.sin(Math.PI * u ** 0.56)) ** 0.58 * (1 - 0.05 * u ** 3);
+      const lip = Math.max(0, u - 0.66) / 0.34;
+      const belly = 0.5 + 0.3 * Math.sin(Math.PI * clip(u / 0.7, 0, 1));
+      const shadow = -0.44 * Math.exp(-(((u - 0.73) / 0.08) ** 2));
+      const glow = 0.85 * (Math.max(0, u - 0.79) / 0.21) ** 1.2;
+      for (const v of linspace(-1, 1, 32)) {
+        const th = azim + 0.5 * v * span * width;
+        const cup = Math.sin(Math.PI * u) * Math.cos(0.5 * Math.PI * v);
+        const r = 0.014 + 0.195 * s ** 0.86 + (0.036 + 0.078 * s) * cup
+          + (0.025 + 0.215 * s ** 1.08) * u ** 1.18
+          + (0.026 + 0.092 * s) * lip ** 1.75 * (1 - 0.18 * v * v);
+        const x = r * Math.cos(th), z = r * Math.sin(th);
+        const y = (0.46 - 0.15 * s ** 1.1) * u ** 0.72 - (0.026 + 0.088 * s) * lip ** 1.8
+          - 0.02 * lip ** 1.5 * Math.cos(Math.PI * v);
+        const rl = Math.hypot(x, z) + 1e-6, k = 0.45 + 0.48 * u ** 0.75;
+        const nx = x / rl * k, nz = z / rl * k, ny = 0.76 - 0.48 * lip ** 1.4;
+        const nl = Math.hypot(nx, ny, nz) + 1e-8;
+        const ao = clip((belly + shadow) * (1 - 0.58 * v ** 4) + glow, 0.11, 1.38) * (0.84 + 0.24 * s);
+        out.push([x, y, z, nx/nl, ny/nl, nz/nl, ao, u > 0.82 && Math.abs(v) < 0.88]);
+      }
+    }
+  }
+  for (const u of linspace(0, 1, 16)) {
+    const r = 0.048 * Math.max(0, Math.sin(Math.PI * u ** 0.75));
+    for (const a of linspace(0, TAU, 28, true))
+      out.push([r*Math.cos(a), 0.14 + 0.28*u, r*Math.sin(a), Math.cos(a), 0.6, Math.sin(a), 0.22, false]);
+  }
+  return out;
+}
+
+function buildScene() {
+  const rose = buildRose(), knot = -0.34;
+  // x, y, z, pööre, kalle, suurus, toon
+  [[0, 1.26, 0, 0.25, 0.14, 1.06, 0],
+   [0.86, 0.76, 0.14, 0.15, 0.44, 0.98, 2],
+   [-0.14, 0.80, 0.86, 1.72, 0.42, 1.00, 0],
+   [-0.86, 0.75, -0.14, 3.28, 0.44, 0.97, 2],
+   [0.14, 0.79, -0.86, 4.85, 0.42, 0.99, 0]
+  ].forEach(([px, py, pz, az, tilt, sc, tone], idx) => {
+    const ca = Math.cos(-az), sa = Math.sin(-az), ct = Math.cos(-tilt), st = Math.sin(-tilt);
+    const rot = (x, y, z) => {
+      const a = x * ct - y * st, b = x * st + y * ct;
+      return [a * ca + z * sa, b, -a * sa + z * ca];
+    };
+    for (const q of rose) {
+      const p = rot(q[0]*sc, q[1]*sc, q[2]*sc), n = rot(q[3], q[4], q[5]);
+      add(p[0]+px, p[1]+py, p[2]+pz, n[0], n[1], n[2], q[6], q[7] ? 6 : tone);
+    }
+    // vars
+    const bez = (t, a, b, c) => (1-t)**2 * a + 2*(1-t)*t * b + t*t * c;
+    tube(linspace(0, 1, 96).map(t => [
+      bez(t, px, px * 0.05, -px * 0.4),
+      bez(t, py + 0.02, knot, -1.48 - 0.03 * (idx % 2)),
+      bez(t, pz, pz * 0.05, -pz * 0.4)
+    ]), 0.026, 10, 0.85, 1);
+  });
+
+  // lehed
+  for (let i = 0; i < 8; i++) {
+    const a = i * TAU / 8 + 0.39, ca = Math.cos(a), sa = Math.sin(a), y0 = i % 2 ? 0.22 : 0.34;
+    for (const u of linspace(0, 1, 34)) {
+      const w = 0.24 * Math.max(0, Math.sin(Math.PI * u ** 0.62)) ** 0.8;
+      for (const v of linspace(-1, 1, 20)) {
+        const x = 0.35 + 0.76 * u ** 0.88, z = v * w;
+        const y = y0 + 0.16 * Math.sin(u * 2) - 0.3 * u * u + 0.04 * v * v;
+        add(x*ca - z*sa, y, x*sa + z*ca, 0.38*ca, 0.84, 0.38*sa, 0.62 + 0.48 * Math.exp(-((v/0.26)**2)), 3);
+      }
+    }
+  }
+
+  // roosa pael
+  for (const v of linspace(-1, 1, 14)) {
+    const r = 0.175 + 0.022 * v * v;
+    for (const a of linspace(0, TAU, 120, true))
+      add(r*Math.cos(a), knot + 0.1*v, r*Math.sin(a), Math.cos(a), 0, Math.sin(a), 1.18, 4);
+  }
+  for (const d of [1, -1])
+    tube(linspace(-1, 1, 96).map(t => {
+      const a = d * t * 3.5, r = 0.165 + 0.035 * t * t;
+      return [r*Math.cos(a), knot + 0.26*t, r*Math.sin(a)];
+    }), 0.027, 9, 1.2, 4);
+
+  // lehv: sõlm, aasad ja paelaotsad
+  for (const f of [1, -1]) {
+    for (const u of linspace(0, Math.PI, 14))
+      for (const v of linspace(0, TAU, 24, true))
+        add(0.072*Math.sin(u)*Math.cos(v), knot + 0.062*Math.cos(u), f*0.195 + 0.05*Math.sin(u)*Math.sin(v),
+            0, 0.2, f, 1.28, 4);
+    for (const side of [-1, 1]) {
+      tube(linspace(0, TAU, 64).map(t =>
+        [side * (0.06 + 0.26 * (1 - Math.cos(t))), knot + 0.15*Math.sin(t), f * (0.19 + 0.05*Math.sin(t))]
+      ), 0.038, 10, 1.22, 4);
+      tube(linspace(0, 1, 56).map(t =>
+        [side * (0.08 + 0.36 * t**0.82 + 0.04*Math.sin(t*5)), knot - 0.03 - 0.58 * t**1.08, f * (0.19 + 0.07*Math.sin(t*3.2))]
+      ), 0.034, 10, 1.18, 4);
+    }
+  }
+  return new Float32Array(P);
+}
+
+// Taustatähed (fikseeritud seemnega juhuarvud)
+function buildStars(n) {
+  let seed = 2026;
+  const rnd = () => (seed = (seed * 48271) % 2147483647) / 2147483647;
+  for (let i = 0; i < 20; i++) rnd();
+  const tints = [[255,246,224], [255,182,214], [255,226,165]];
+  return Array.from({length: n}, (_, i) => {
+    const a = i * TAU / n + (rnd() - 0.5) * 0.16, r = 1.55 + rnd() * 0.73;
+    return {x: r*Math.cos(a), y: -1.45 + rnd()*3.1, z: r*Math.sin(a),
+            phase: rnd()*TAU, freq: 2 + Math.floor(rnd()*3), tint: tints[Math.floor(rnd()*3)]};
+  });
+}
+
+const scene = buildScene(), stars = buildStars(56);
+const canvas = document.getElementById("c"), ctx = canvas.getContext("2d");
+let cols, rows, cw, ch, sx, sy, lum, depth, rgb;
+
+function resize() {
+  const W = innerWidth, H = innerHeight, dpr = window.devicePixelRatio || 1;
+  cw = clip(Math.min(W / 130, H / 112), 3, 12);
+  ch = cw * 2;
+  cols = Math.floor(W / cw);
+  rows = Math.floor(H / ch);
+  canvas.width = W * dpr; canvas.height = H * dpr;
+  canvas.style.width = W + "px"; canvas.style.height = H + "px";
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.font = `bold ${cw * 1.65}px "DejaVu Sans Mono", Menlo, Consolas, monospace`;
+  ctx.textAlign = "center"; ctx.textBaseline = "middle";
+  sx = Math.min(cols * 0.45 / 1.45, rows * 0.46 / (0.48 * 1.68));
+  sy = sx * 0.48;
+  lum = new Float32Array(cols * rows);
+  depth = new Float32Array(cols * rows);
+  rgb = new Int32Array(cols * rows);
+}
+
+// Täidab üksikud augud (step = 1 horisontaalselt, cols vertikaalselt)
+function fillGaps(step) {
+  const found = [];
+  const x0 = step === 1 ? 1 : 0, y0 = step === 1 ? 0 : 1;
+  for (let y = y0; y < rows - y0; y++)
+    for (let x = x0; x < cols - x0; x++) {
+      const i = y * cols + x, a = i - step, b = i + step;
+      if (lum[i] <= 0.01 && lum[a] > 0.01 && lum[b] > 0.01 && Math.abs(depth[a] - depth[b]) < 0.22) found.push(i);
+    }
+  for (const i of found) {
+    lum[i] = 0.5 * (lum[i-step] + lum[i+step]);
+    depth[i] = 0.5 * (depth[i-step] + depth[i+step]);
+    rgb[i] = rgb[i-step];
+  }
+}
+
+function color(mat, l) {
+  const t = clip(l, 0, 1), hi = Math.max(l - 0.85, 0);
+  let r, g, b;
+  if (mat === 1) { r = 14 + 34*t; g = 64 + 144*t; b = 22 + 50*t; }
+  else if (mat === 3) { r = 16 + 46*t; g = 76 + 170*t; b = 28 + 62*t; }
+  else if (mat === 4) { r = 255; g = Math.min(108 + 96 * t**1.15, 204); b = Math.min(158 + 68 * t**1.15, 226); }
+  else if (mat === 6) { r = 255; g = 54 + 95*hi; b = 84 + 105*hi; }
+  else {
+    r = 72 + 183 * t**0.8 + 35*hi;
+    g = 4 + 24*t*t + 125 * hi**1.2;
+    b = 14 + 42 * t**1.8 + 140 * hi**1.15;
+    r = Math.min(r, 255);
+    if (mat === 2) { r *= 0.88; b *= 1.16; }
+  }
+  return ((Math.min(r,255) & 0xF0) << 16) | ((Math.min(g,255) & 0xF0) << 8) | (Math.min(b,255) & 0xF0);
+}
+
+const css = v => "#" + v.toString(16).padStart(6, "0");
+
+function render(frame) {
+  const phase = TAU * frame / LOOP, pitch = 0.45 + 0.04 * Math.sin(phase);
+  const c = Math.cos(phase), s = Math.sin(phase), cp = Math.cos(pitch), sp = Math.sin(pitch);
+  const CAM = 6.2;
+  lum.fill(0); depth.fill(999); rgb.fill(0);
+
+  for (let i = 0; i < scene.length; i += 8) {
+    const x = scene[i], y = scene[i+1] + 0.05, z = scene[i+2];
+    const x1 = x*c + z*s, z1 = -x*s + z*c, y2 = y*cp - z1*sp, z2 = y*sp + z1*cp;
+    const persp = CAM / (CAM + z2);
+    const px = Math.round(cols * 0.5 + x1 * persp * sx);
+    const py = Math.round(rows * 0.5 - y2 * persp * sy);
+    if (px < 0 || px >= cols || py < 0 || py >= rows) continue;
+    const k = py * cols + px;
+    if (z2 >= depth[k]) continue;   // lähim punkt võidab
+
+    const nx = scene[i+3], ny = scene[i+4], nz = scene[i+5];
+    const nx1 = nx*c + nz*s, nz1 = -nx*s + nz*c, ny2 = ny*cp - nz1*sp, nz2 = ny*sp + nz1*cp;
+    const key = Math.max(0, -0.35*nx1 + 0.78*ny2 - 0.52*nz2);
+    const fill = Math.max(0, 0.5*nx1 + 0.25*ny2 - 0.3*nz2) * 0.3;
+    const l = clip((0.38 + 0.74*key + fill) * scene[i+6], 0.08, 1.38);
+    depth[k] = z2; lum[k] = l; rgb[k] = color(scene[i+7], l);
+  }
+
+  if (cols > 110 && rows > 36)
+    for (let n = cols >= 220 ? 2 : 1; n > 0; n--) { fillGaps(1); fillGaps(cols); }
+
+  ctx.clearRect(0, 0, cols * cw + cw, rows * ch + ch);
+  for (let k = 0; k < lum.length; k++) {
+    if (lum[k] <= 0.01) continue;
+    ctx.fillStyle = css(rgb[k]);
+    ctx.fillText(RAMP[clip(Math.floor(lum[k] * 7.8), 1, 9)],
+                 (k % cols + 0.5) * cw, (Math.floor(k / cols) + 0.5) * ch);
+  }
+
+  const cs = Math.cos(phase * 0.5), ss = Math.sin(phase * 0.5);
+  for (const st of stars) {
+    const x1 = st.x*cs + st.z*ss, z1 = -st.x*ss + st.z*cs;
+    const y2 = st.y*cp - z1*sp, z2 = st.y*sp + z1*cp, persp = CAM / (CAM + z2);
+    const px = Math.round(cols * 0.5 + x1 * persp * sx * 1.15);
+    const py = Math.round(rows * 0.5 - y2 * persp * sy * 1.05);
+    if (px < 0 || px >= cols || py < 0 || py >= rows || lum[py * cols + px] > 0.01) continue;
+    const t = 0.5 + 0.5 * Math.sin(phase * st.freq + st.phase);
+    if (t < 0.14) continue;
+    const br = 0.5 + 0.5 * t;
+    ctx.fillStyle = `rgb(${st.tint.map(v => Math.floor(v * br)).join(",")})`;
+    ctx.fillText(STARS[Math.min(Math.floor(t * 3.99), 3)], (px + 0.5) * cw, (py + 0.5) * ch);
+  }
+}
+
+addEventListener("resize", resize);
+resize();
+let last = -1;
+function loop(now) {
+  const frame = Math.floor(now / 1000 * FPS);
+  if (frame !== last) { last = frame; render(frame % LOOP); }
+  requestAnimationFrame(loop);
+}
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>
